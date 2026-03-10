@@ -7,6 +7,8 @@ use App\Models\Student;
 use App\Models\StudentClass;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Livewire\Attributes\On;
 use Livewire\Component;
 
@@ -33,7 +35,7 @@ class Form extends Component
     public $createdBy;
     public $isValidated;
     public $validationNote;
-    
+
     public $dateStart;
     public $dateEnd;
 
@@ -252,9 +254,18 @@ class Form extends Component
             // dd($updateData);
 
             $this->guidance->update($updateData);
-            
+
+            if ($this->role == 'dosenWali' && !empty($this->solution)) {
+
+                // Ambil email mahasiswa
+                $studentEmail = $this->student->user->email; // Pastikan relasi ke user ada
+
+                $msg = "Dosen Wali memberikan solusi untuk bimbingan tanggal " . Carbon::parse($this->problemDate)->format('d-m-Y');
+
+                $this->sendWebhook($studentEmail, $msg);
+            }
+
             $this->message = 'Data berhasil diubah.';
-            
         } else {
             $createData = [
                 'student_id' => $this->studentId,
@@ -274,11 +285,23 @@ class Form extends Component
 
             Guidance::create($createData);
 
+            if ($this->role === 'mahasiswa') {
+
+                // Ambil email dosen wali dari relasi
+                // Student -> StudentClass -> AcademicAdvisor (Lecturer) -> User
+                $dosenEmail = $this->student->student_class->lecturer?->user?->email;
+
+                if ($dosenEmail) {
+                    $studentName = Auth::user()->name;
+                    $msg = "$studentName mengajukan bimbingan baru: " . substr($this->problem, 0, 30) . "...";
+
+                    $this->sendWebhook($dosenEmail, $msg);
+                }
+            }
 
             $this->message = 'Data berhasil ditambahkan.';
-
         }
-        
+
         $this->dispatch('saved', message: $this->message);
         $this->resetForm();
         $this->showModal = false;
@@ -298,5 +321,52 @@ class Form extends Component
     public function render()
     {
         return view('livewire.guidances.form');
+    }
+
+    private function sendWebhook($targetEmail, $message)
+    {
+        $url = env('PORTAL_WEBHOOK_URL');
+        $secret = env('WEBHOOK_SECRET');
+
+        // 1. Susun Array
+        $data = [
+            'event' => 'notification.push',
+            'timestamp' => now()->timestamp,
+            'data' => [
+                'email' => $targetEmail,
+                'app_slug' => 'siwali',
+                'count' => 1, // <--- JANGAN LUPA INI (Go struct mungkin butuh)
+                'message' => $message
+            ]
+        ];
+
+        // 2. KUNCI JSON-NYA (Encode manual di sini)
+        // Kita kunci formatnya biar Go dan PHP sepakat soal isinya
+        $jsonPayload = json_encode($data);
+
+        // 3. Bikin Signature dari $jsonPayload (Bukan dari array)
+        $signature = hash_hmac('sha256', $jsonPayload, $secret);
+
+        try {
+            // 4. Kirim RAW BODY ($jsonPayload), jangan kirim array $data
+            $response = Http::withBody($jsonPayload, 'application/json')
+                ->withHeaders([
+                    'X-Signature' => $signature
+                ])
+                ->post($url);
+
+            // 5. DEBUGGING: Cek balasan dari Go Portal
+            if ($response->successful()) {
+                Log::info('✅ Webhook Sukses:', ['body' => $response->body()]);
+            } else {
+                Log::error('❌ Webhook Gagal (Status ' . $response->status() . '):', [
+                    'response' => $response->body(),
+                    'sent_payload' => $jsonPayload,
+                    'sent_signature' => $signature
+                ]);
+            }
+        } catch (\Exception $e) {
+            Log::error('❌ Exception Webhook: ' . $e->getMessage());
+        }
     }
 }

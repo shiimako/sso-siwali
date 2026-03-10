@@ -5,6 +5,9 @@ use Illuminate\Support\Facades\Route;
 
 // Route::view('/', 'welcome');
 
+Route::get('/sso/redirect', [App\Http\Controllers\SSOController::class, 'redirectToSSO'])->name('sso.redirect');
+Route::get('/portal/login', [App\Http\Controllers\SSOController::class, 'handleSSOCallback'])->name('sso.callback');
+
 Route::get('/', Dashboard::class)
     ->middleware(['auth', 'verified'])
     ->name('dashboard');

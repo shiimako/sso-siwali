@@ -35,4 +35,16 @@ return [
         ],
     ],
 
+    'jwt' => [
+        'public_key' => storage_path('keys/jwt_public_key.pem'),
+        'algo' => env('SSO_JWT_ALGO'),
+        'issuer' => env('SSO_ISSUER'),
+        'audience' => env('SSO_AUDIENCE'),
+    ],
+    
+    'sso' => [
+        'redirect' => env('SSO_REDIRECT_URL'),
+        'login' => env('SSO_LOGIN_URL'),
+    ],
+
 ];
